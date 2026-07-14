@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Mobil Uyumlu Termal Analiz (Ayna Modlu)</title>
+    <!-- MediaPipe Holistic ve Çizim Kütüphaneleri -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/holistic/holistic.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+    <style>
+        body { 
+            margin: 0; 
+            padding: 0;
+            display: flex; 
+            height: 100vh; 
+            background-color: #111; 
+            color: white; 
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; 
+            overflow: hidden; 
+        }
+        
+        /* Ana Taşıyıcı - Bilgisayarda Yan Yana */
+        .main-container { 
+            display: flex; 
+            flex-direction: row; 
+            width: 100%; 
+            height: 100%; 
+        }
+        
+        /* SOL TARAF - ANALİZ PANELİ (Masaüstü için) */
+        .analysis-panel { 
+            width: 30%; 
+            height: 100%; 
+            background-color: #1a1a1a; 
+            border-right: 2px solid #333; 
+            display: flex; 
+            flex-direction: column; 
+            padding: 20px; 
+            box-sizing: border-box; 
+            overflow-y: auto;
+        }
+        .panel-header { font-size: 1.4rem; font-weight: bold; color: #00FF00; border-bottom: 2px solid #00FF00; padding-bottom: 10px; margin-bottom: 20px; text-align: center; }
+        .analysis-item { margin-bottom: 15px; }
+        .item-label { font-size: 0.9rem; color: #aaa; margin-bottom: 5px; }
+        .item-value { font-size: 1.2rem; font-weight: bold; }
+        #tempText { font-size: 2.5rem; color: #FF4500; text-align: center; margin-top: 10px; }
+        
+        /* SAĞ TARAF - KAMERA (Masaüstü için) */
+        .video-display { 
+            width: 70%; 
+            height: 100%; 
+            display: flex; 
+            justify-content: center; 
+            align-items: center; 
+            position: relative; 
+            padding: 10px;
+            box-sizing: border-box;
+        }
+        .video-container { 
+            position: relative; 
+            width: 100%; 
+            max-width: 640px; 
+            aspect-ratio: 4/3; /* Kameranın en-boy oranını korur */
+            border: 2px solid #333; 
+            border-radius: 12px; 
+            overflow: hidden; 
+            box-shadow: 0 5px 20px rgba(0,0,0,0.4); 
+            background-color: #000;
+        }
+        video { display: none; }
+        canvas { width: 100%; height: 100%; display: block; object-fit: contain; }
+        
+        /* Geçici canvas'ı gizle */
+        #thermalCanvasTemp { display: none; }
+
+        /* MOBİL UYUM (Responsive Design) - Ekran 768px'den küçükse devreye girer */
+        @media (max-width: 768px) {
+            .main-container { 
+                flex-direction: column; /* Alt alta dizer */
+            }
+            .analysis-panel { 
+                width: 100%; 
+                height: 35%; /* Üstte %35'lik bir alan kaplar */
+                border-right: none; 
+                border-bottom: 2px solid #333; 
+                padding: 10px;
+            }
+            .panel-header { margin-bottom: 10px; font-size: 1.1rem; padding-bottom: 5px; }
+            
+            /* Mobilde bilgileri yan yana dizmek için flex kullanıyoruz */
+            .analysis-content-mobile {
+                display: flex;
+                flex-wrap: wrap;
+                justify-content: space-between;
+            }
+            .analysis-item { width: 48%; margin-bottom: 10px; }
+            .item-value { font-size: 1rem; }
+            #tempText { font-size: 1.8rem; margin-top: 0; }
+            
+            .video-display { 
+                width: 100%; 
+                height: 65%; /* Altta %65'lik bir alan kaplar */
+                padding: 5px;
+            }
+            .video-container {
+                max-width: 100%;
+                border-radius: 8px;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="main-container">
+        <!-- ANALİZ PANELİ -->
+        <div class="analysis-panel">
+            <div class="panel-header">Termal Analiz Raporu</div>
+            <div class="analysis-content-mobile">
+                <div class="analysis-item">
+                    <div class="item-label">Sistem Durumu:</div>
+                    <div class="item-value" id="statusText" style="color: #00FF00;">Aktif</div>
+                </div>
+                <div class="analysis-item">
+                    <div class="item-label">Yüz Tespiti:</div>
+                    <div class="item-value" id="faceDetectText">Yok</div>
+                </div>
+                <div class="analysis-item" style="width: 100%;">
+                    <div class="item-label" style="text-align: center;">Tahmini Sıcaklık:</div>
+                    <div class="item-value" id="tempText">--.- °C</div>
+                </div>
+                <div class="analysis-item">
+                    <div class="item-label">Gövde Analizi:</div>
+                    <div class="item-value" id="bodyAnalysisText">Bekleniyor</div>
+                </div>
+                <div class="analysis-item">
+                    <div class="item-label">Ateş Riski:</div>
+                    <div class="item-value" id="riskText">--</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- TERMAL EKRAN -->
+        <div class="video-display">
+            <div class="video-container">
+                <video id="videoElement" autoplay playsinline></video>
+                <canvas id="canvasElement" width="640" height="480"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <!-- Piksel manipülasyonu için geçici tuval -->
+    <canvas id="thermalCanvasTemp" width="640" height="480"></canvas>
+
+    <script>
+        const videoElement = document.getElementById('videoElement');
+        const canvasElement = document.getElementById('canvasElement');
+        const canvasCtx = canvasElement.getContext('2d');
+        
+        const thermalCanvasTemp = document.getElementById('thermalCanvasTemp');
+        const thermalCtxTemp = thermalCanvasTemp.getContext('2d');
+        const drawingUtils = window;
+
+        // Analiz Paneli Elementleri
+        const faceDetectText = document.getElementById('faceDetectText');
+        const tempText = document.getElementById('tempText');
+        const bodyAnalysisText = document.getElementById('bodyAnalysisText');
+        const riskText = document.getElementById('riskText');
+
+        const lineWidth = 1.5;
+
+        // Termal Efekt Algoritması
+        function applyThermalEffect(imageData) {
+            const data = imageData.data;
+            for (let i = 0; i < data.length; i += 4) {
+                const avg = (0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]);
+                if (avg < 50) { 
+                    data[i] = 0; data[i + 1] = 0; data[i + 2] = 50 + avg;
+                } else if (avg < 100) { 
+                    data[i] = 0; data[i + 1] = avg; data[i + 2] = 255 - avg;
+                } else if (avg < 150) { 
+                    data[i] = avg; data[i + 1] = 255; data[i + 2] = 0;
+                } else if (avg < 200) { 
+                    data[i] = 255; data[i + 1] = 255 - (avg - 150) * 2; data[i + 2] = 0;
+                } else { 
+                    data[i] = 255; data[i + 1] = (avg - 200) * 4; data[i + 2] = (avg - 200) * 4;
+                }
+            }
+            return imageData;
+        }
+
+        // Sıcaklık Simülasyonu
+        function estimateTemperatureFromLuminance(faceLuminance) {
+            const minBrightness = 150; 
+            const maxBrightness = 255; 
+            let temp = 35.5 + ((faceLuminance - minBrightness) / (maxBrightness - minBrightness)) * 2.5;
+            temp = Math.max(35.5, Math.min(38.0, temp));
+            return temp.toFixed(1);
+        }
+
+        function onResults(results) {
+            canvasCtx.save();
+            canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+            
+            // 1. Termal efekti uygula
+            thermalCtxTemp.drawImage(results.image, 0, 0, 640, 480);
+            const thermalData = applyThermalEffect(thermalCtxTemp.getImageData(0, 0, 640, 480));
+            thermalCtxTemp.putImageData(thermalData, 0, 0);
+
+            // 2. Ayna Modu
+            canvasCtx.save();
+            canvasCtx.translate(canvasElement.width, 0);
+            canvasCtx.scale(-1, 1);
+            
+            faceDetectText.innerText = "Yok";
+            tempText.innerText = "--.- °C";
+            bodyAnalysisText.innerText = "Yüz Bekleniyor";
+            riskText.innerText = "--";
+
+            // 3. Yüz Tespiti ve Yakınlaştırma
+            if (results.faceLandmarks) {
+                const xCoordinates = results.faceLandmarks.map(p => p.x);
+                const yCoordinates = results.faceLandmarks.map(p => p.y);
+                const minX = Math.min(...xCoordinates);
+                const maxX = Math.max(...xCoordinates);
+                const minY = Math.min(...yCoordinates);
+                const maxY = Math.max(...yCoordinates);
+
+                const width = maxX - minX;
+                const height = maxY - minY;
+
+                const roiX = Math.max(0, (minX - width * 0.2) * 640);
+                const roiY = Math.max(0, (minY - height * 0.3) * 480);
+                const roiW = width * 1.4 * 640;
+                const roiH = height * 1.6 * 480;
+
+                const facePixels = thermalCtxTemp.getImageData(roiX, roiY, roiW, roiH).data;
+                let brightnessSum = 0; let brightnessCount = 0;
+                for (let i = 0; i < facePixels.length; i += 4) {
+                    brightnessSum += (0.299 * facePixels[i] + 0.587 * facePixels[i + 1] + 0.114 * facePixels[i + 2]);
+                    brightnessCount++;
+                }
+                const estimatedTemp = estimateTemperatureFromLuminance(brightnessSum / brightnessCount);
+
+                // Yakınlaştırılmış Termal Görüntüyü Çiz
+                canvasCtx.drawImage(thermalCanvasTemp, roiX, roiY, roiW, roiH, 0, 0, 640, 480);
+
+                canvasCtx.restore(); // Ayna modundan çık (yazılar düz çıksın diye)
+
+                // İnce Çerçeve
+                canvasCtx.beginPath();
+                canvasCtx.rect(0, 0, 640, 480); 
+                canvasCtx.lineWidth = lineWidth * 2; 
+                canvasCtx.strokeStyle = '#00FF00'; 
+                canvasCtx.stroke();
+
+                // Ekrana Sıcaklık Yazısı
+                const textX = 20; const textY = 50;
+                canvasCtx.fillStyle = "rgba(0, 0, 0, 0.7)";
+                canvasCtx.fillRect(textX - 10, textY - 35, 110, 40);
+                canvasCtx.font = "bold 20px Arial";
+                canvasCtx.fillStyle = "#FF4500";
+                canvasCtx.fillText(estimatedTemp + " °C", textX, textY - 8);
+
+                // Analiz Paneli Güncellemesi
+                faceDetectText.innerText = "Tespit Edildi";
+                tempText.innerText = estimatedTemp + " °C";
+
+                if (parseFloat(estimatedTemp) > 37.5) {
+                    riskText.innerText = "Yüksek Risk";
+                    riskText.style.color = "#FF4500";
+                    tempText.style.color = "#FF4500";
+                } else if (parseFloat(estimatedTemp) > 37.0) {
+                    riskText.innerText = "Orta Risk";
+                    riskText.style.color = "#FFA500";
+                    tempText.style.color = "#FFA500";
+                } else {
+                    riskText.innerText = "Normal";
+                    riskText.style.color = "#00FF00";
+                    tempText.style.color = "#00FF00";
+                }
+
+                if (results.poseLandmarks || results.leftHandLandmarks || results.rightHandLandmarks) {
+                    bodyAnalysisText.innerText = "Hareket Aktif";
+                    bodyAnalysisText.style.color = "#00FF00";
+                } else {
+                    bodyAnalysisText.innerText = "Hareket Yok";
+                    bodyAnalysisText.style.color = "#aaa";
+                }
+
+            } else {
+                canvasCtx.drawImage(thermalCanvasTemp, 0, 0, 640, 480);
+                canvasCtx.restore(); 
+            }
+
+            canvasCtx.restore();
+        }
+
+        const holistic = new Holistic({locateFile: (file) => {
+            return `https://cdn.jsdelivr.net/npm/@mediapipe/holistic/${file}`;
+        }});
+
+        holistic.setOptions({
+            modelComplexity: 1,
+            smoothLandmarks: true,
+            minDetectionConfidence: 0.5,
+            minTrackingConfidence: 0.5
+        });
+        holistic.onResults(onResults);
+
+        const camera = new Camera(videoElement, {
+            onFrame: async () => {
+                await holistic.send({image: videoElement});
+            },
+            width: 640,
+            height: 480
+        });
+        camera.start();
+    </script>
+</body>
+</html>
